@@ -147,7 +147,7 @@ test-include-run:
 	$(DEFAULT_VENV_BIN)/bare -d -m src/bare_script/include/test/runTests.bare$(if $(TEST), -v vUnittestTest "'$(TEST)'")
 
 
-# The BareScript application creator (static/creator) unit tests
+# The BareScript Creator (static/creator) unit tests
 .PHONY: test-creator
 commit: test-creator
 test-creator: $(DEFAULT_VENV_BUILD) src/bare_script/include_source.py

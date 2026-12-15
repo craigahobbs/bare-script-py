@@ -4,6 +4,7 @@
 [![PyPI](https://img.shields.io/pypi/v/bare-script)](https://pypi.org/project/bare-script/)
 [![GitHub](https://img.shields.io/github/license/craigahobbs/bare-script-py)](https://github.com/craigahobbs/bare-script-py/blob/main/LICENSE)
 [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/bare-script)](https://pypi.org/project/bare-script/)
+[![Responsible Maintenance](https://craigahobbs.github.io/responsible-maintenance/badge.svg)](https://craigahobbs.github.io/responsible-maintenance/)
 
 [BareScript](https://craigahobbs.github.io/bare-script-py/language/)
 is a simple, lightweight, and portable programming language. Its Pythonic syntax is influenced by
@@ -358,8 +359,3 @@ into an assistant's context alongside `SKILL.md`:
 ## Development
 
 This package is developed using [python-build](https://github.com/craigahobbs/python-build#readme).
-It was started using [python-template](https://github.com/craigahobbs/python-template#readme) as follows:
-
-```
-template-specialize python-template/template/ bare-script-py/ -k package bare-script -k name 'Craig A. Hobbs' -k email 'craigahobbs@gmail.com' -k github 'craigahobbs'
-```

@@ -12,7 +12,7 @@ When writing, modifying, or reviewing BareScript code (`.bare` files, `markdown-
 
 ## python-build
 
-This is a [python-build](https://github.com/craigahobbs/python-build#readme) package. Read the python-build skill before running tests, lint, coverage, or changing the Makefile: [`../python-build/SKILL.md`](../python-build/SKILL.md) if that file exists, otherwise [https://raw.githubusercontent.com/craigahobbs/python-build/main/SKILL.md](https://raw.githubusercontent.com/craigahobbs/python-build/main/SKILL.md).
+This is a [python-build](https://github.com/craigahobbs/python-build#readme) package. Read the python-build skill before running tests, lint, or coverage, changing the Makefile, adding or upgrading a dependency, optimizing or simplifying code, or preparing a release: [`../python-build/SKILL.md`](../python-build/SKILL.md) if that file exists, otherwise [https://raw.githubusercontent.com/craigahobbs/python-build/main/SKILL.md](https://raw.githubusercontent.com/craigahobbs/python-build/main/SKILL.md).
 
 Local Makefile overrides:
 
@@ -44,16 +44,20 @@ Package-specific targets:
   stops costing time: above about 25 ms the machine's own noise dominates, so the spread across runs stays 2-4%
   whatever the floor, while 500 ms takes five times as long and reads 1-5% slower. Only figures measured at one
   floor compare
-- `make test-creator` — run the BareScript application creator's unit tests (`static/creator/test/`, synced from the
+- `make test-creator` — run the BareScript Creator's unit tests (`static/creator/test/`, synced from the
   JavaScript repo) via the `bare` CLI; `TEST=<name>` runs one test (an exact name, as with `test-include`). The
   creator is a MarkdownUp app that generates a BareScript project as a `.tar.gz` archive - see the JavaScript
   repo's CLAUDE.md for its layout
 - `make test-emacs` — run the Emacs BareScript mode's unit tests (`static/language/test/barescript-mode-test.el`)
   in batch mode; `TEST=<regexp>` selects tests by ERT name. Skipped, with a message, when Emacs (`EMACS`, default
   `emacs`) isn't installed, so `make commit` doesn't require it
-- `make sync` — push `src/bare_script/include/` and `static/` to the JavaScript repo
+- `make sync` — push `SKILL.md`, `src/bare_script/include/`, and `static/` to the JavaScript repo
 
 `make perf` benchmarks the runtime itself. For optimizing an individual include file, write a throwaway `.bare` harness under `perf/` and run with `bare perf/<file>.bare` — `perf/` is outside the shipped package and isn't synced cross-repo, so harnesses can live there until you're done and then be removed (regenerate as needed).
+
+## Responsible Maintenance
+
+This project follows [Responsible Maintenance](https://craigahobbs.github.io/responsible-maintenance/): 100% unit test coverage, minimal total dependencies, pedantic static analysis, and no unused code. The python-build skill says how each is carried out here. After a meaningful code change, run its profile-guided optimization loop and then its simplification loop — where this file has its own procedure (the "Perf measurement" and "Simplification loop for `src/bare_script/include/*.bare`" sections below), that procedure takes precedence here.
 
 ## Architecture
 
@@ -76,7 +80,7 @@ Package-specific targets:
 
 ### Include library (`src/bare_script/include/*.bare`)
 
-Pure-BareScript libraries (args parsing, data aggregation/charts, markdown rendering, diff, unittest framework, etc.) live under `src/bare_script/include/`. They are part of the **shipped package** and are loaded via `include <name.bare>` from the embedded source map in the generated `src/bare_script/include_source.py`. Each has a `testXxx.bare` counterpart in `src/bare_script/include/test/` driven by `unittest.bare`. Modify with `make test-include` (not just `make test`).
+Pure-BareScript libraries (args parsing, data aggregation/charts, markdown rendering, diff, unittest framework, etc.) live under `src/bare_script/include/`. The `.bare` sources are **not** in the shipped package — they ship embedded in the generated `src/bare_script/include_source.py` and are loaded via `include <name.bare>` from its source map. Each has a `testXxx.bare` counterpart in `src/bare_script/include/test/` driven by `unittest.bare`. Modify with `make test-include` (not just `make test`).
 
 ### C extension
 
@@ -84,7 +88,7 @@ Pure-BareScript libraries (args parsing, data aggregation/charts, markdown rende
 
 When optimizing `runtime_c.c`, do **not** target debug-mode-only paths such as coverage recording (`record_statement_coverage`). `make test-include` runs in debug mode (`bare -d`), so coverage shows up hot in profiles, but production BareScript runs without it. Optimize the non-debug execution path: expression evaluation, statement dispatch, function call setup, dict lookups, value coercion.
 
-`make runtime-c` invokes Claude Code (configurable via `RUNTIME_C_MODEL`, `RUNTIME_C_EFFORT`) against the prompt in `perf/claude-runtime-c.md` to drive porting/optimization work on the extension.
+`make runtime-c` invokes Claude Code (configurable via `OPTIMIZE_MODEL`, `OPTIMIZE_EFFORT`) against the prompt in `perf/claude-runtime-c.md` to drive porting/optimization work on the extension.
 
 ### Library function documentation
 
@@ -146,7 +150,7 @@ BARESCRIPT_RUNTIME_PY=1 build/venv/system/bin/python -m cProfile -s tottime -m b
 
 The interpreter loop dominates every workload — `_evaluate_expression_helper` recursion, dict lookups, and Python call overhead, not the library functions — so pure-Python optimization effort goes to eliminating per-node calls and per-call work.
 
-Prefer a *real* document over a synthetic one for the harness input. The distribution of features in real content — span density, link patterns, code-block sizes, paragraph length — reflects what users actually feed the library; a hand-built blob can over-weight one feature and miss the actual bottleneck. For markdown-rendering work, `static/language/README.md` is a convenient ~14 KB sample. Two practical notes:
+Prefer a *real* document over a synthetic one for the harness input. The distribution of features in real content — span density, link patterns, code-block sizes, paragraph length — reflects what users actually feed the library; a hand-built blob can over-weight one feature and miss the actual bottleneck. For markdown-rendering work, `static/language/README.md` is a convenient ~24 KB sample. Two practical notes:
 
 - `systemFetch` is async, so a harness that calls it needs `async function main():`.
 - `systemFetch` resolves relative paths against the script's directory, not the process CWD. From `perf/foo.bare`, the README is `'../static/language/README.md'`.
