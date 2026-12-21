@@ -3209,6 +3209,18 @@ endwhile
         # No arguments at all - the function expression "args" member is absent
         self.assertIsNone(run({'function': {'name': 'arrayNew'}}))
 
+    def test_intrinsic_zero_args_next_instruction(self):
+        # A call with zero arguments has no argument DATA words - the C runtime's intrinsic fast path must not read
+        # the next instruction (here, a jump past a long "else") as argument registers. The read is out of bounds,
+        # so a build with AddressSanitizer reports it; without one it crashes only when the memory isn't mapped.
+        script = barescript_parse_script(
+            'function zeroArgs(c):\n    if c:\n        x = []\n        y = {}\n    else:\n'
+            + '        z = 0\n' + '        z = z + 1\n' * 300
+            + '    endif\n    return [x, y]\nendfunction\n'
+            + 'return [zeroArgs(true), zeroArgs(true), zeroArgs(true)]\n'
+        )
+        self.assertListEqual(execute_script(script), [[[], {}], [[], {}], [[], {}]])
+
     def test_intrinsic_object_get(self):
         run, fn, num, str_ = self._run, self._fn, self._num, self._str
         obj = fn('objectNew', str_('k'), str_('v'))

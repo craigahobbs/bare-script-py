@@ -3960,11 +3960,16 @@ static BS_NOINLINE PyObject *vm_call_intrinsic(Frame *f, const Inst *inst)
          func != g_intrinsic_fns[inst->x])) {
         return DEFER;
     }
+
+    // The argument DATA words hold only the call's arguments - none without arguments - so only those are read. A call
+    // without arguments (ARGS_NONE) passes null arguments, so it has no fast shape.
     PyObject **regs = f->regs;
     const Inst *data = inst + 1;
-    PyObject *arg0 = regs[data->a], *arg1 = regs[data->b], *value;
+    int args_none = inst->c == ARGS_NONE;
+    Py_ssize_t argc = args_none ? 0 : inst->c;
+    PyObject *arg0 = argc > 0 ? regs[data->a] : NULL, *arg1 = argc > 1 ? regs[data->b] : NULL, *value;
     Py_ssize_t index;
-    switch (inst->x * 4 + (inst->c == ARGS_NONE ? 3 : (inst->c > 3 ? 3 : inst->c))) {
+    switch (args_none ? -1 : inst->x * 4 + (int)(argc > 3 ? 3 : argc)) {
     case IN_OBJECT_GET * 4 + 2:
         if (PyDict_CheckExact(arg0) && PyUnicode_CheckExact(arg1)) {
             int found = bs_dict_get(arg0, arg1, &value);
@@ -4024,8 +4029,6 @@ static BS_NOINLINE PyObject *vm_call_intrinsic(Frame *f, const Inst *inst)
     }
 
     // Any other shape - runtime.py's intrinsic, or the library replica (which may defer to the general call)
-    int args_none = inst->c == ARGS_NONE;
-    Py_ssize_t argc = args_none ? 0 : inst->c;
     PyObject *argv_small[ARGV_SMALL], **argv = vm_call_args(f, inst, argv_small);
     if (argv == NULL) {
         return NULL;
