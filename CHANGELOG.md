@@ -1,5 +1,17 @@
 # Changelog
 
+## 5.3.1 (2026-12-21)
+
+- [de73b5b](https://github.com/craigahobbs/bare-script-py/commit/de73b5b) - fix the C runtime's intrinsic fast path reading past its registers - a call with zero arguments has no argument DATA words, so it read the next instruction's fields as argument registers
+
+- [aea0872](https://github.com/craigahobbs/bare-script-py/commit/aea0872) - the library intro's debug mode link is the markdown-up README's \(the application's page is now its landing page\)
+
+- [9bcd625](https://github.com/craigahobbs/bare-script-py/commit/9bcd625) - the skill's makefile runs on Linux, macOS, and Windows - its venv's Scripts directory with the Windows Python, and no screenshots target that rasterizes with a browser
+
+- [39db5ac](https://github.com/craigahobbs/bare-script-py/commit/39db5ac) - the Creator's landing page says its projects are Responsibly Maintained
+
+- [3762041](https://github.com/craigahobbs/bare-script-py/commit/3762041) - the Creator's projects follow Responsible Maintenance; the skill runs the optimization and simplification loops after a meaningful change; the project follows Responsible Maintenance - the README's badge and CLAUDE.md's section; CLAUDE.md reads the build skill for dependencies, optimizing, simplifying, and releases too; the README no longer says how the project was started
+
 ## 5.3.0 (2026-11-25)
 
 - [ec028bd](https://github.com/craigahobbs/bare-script-py/commit/ec028bd) - add markdownUp.bare voice functions - voiceSpeak, voiceSetText, voiceState, voiceClose, voiceSay, voiceLoad, and voiceReady - and their unittestMock.bare mocks \(mirror of bare-script\)
