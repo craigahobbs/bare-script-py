@@ -36,10 +36,6 @@ endif
 include Makefile.base
 
 
-# The maintainer's own packages are exempt from the minimum release age
-RELEASE_AGE_EXCLUDE := schema-markdown
-
-
 help:
 	@echo "            [perf|runtime-c|sync|test-creator|test-emacs|test-include]"
 
