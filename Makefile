@@ -71,7 +71,7 @@ $(foreach IMAGE, $(PYTHON_IMAGES), $(eval test-$(call IMAGE_NAME_FN, $(IMAGE)): 
 cover-$(call IMAGE_NAME_FN, $(firstword $(PYTHON_IMAGES))): src/bare_script/include_source.py
 lint-$(call IMAGE_NAME_FN, $(firstword $(PYTHON_IMAGES))): src/bare_script/include_source.py
 doc-$(call IMAGE_NAME_FN, $(firstword $(PYTHON_IMAGES))): src/bare_script/include_source.py
-test-include-lint test-include-markdownup test-include-run perf: src/bare_script/include_source.py
+test-include-compile test-include-lint test-include-markdownup test-include-run perf: src/bare_script/include_source.py
 src/bare_script/include_source.py: Makefile $(sort $(wildcard src/bare_script/include/*.bare)) | $(DEFAULT_VENV_BUILD)
 	$(DEFAULT_VENV_PYTHON) -c "$$INCLUDE_SOURCE_PY" $@ $(filter %.bare,$^)
 
@@ -134,10 +134,10 @@ export INCLUDE_SOURCE_PY
 
 
 # The include-test sub-targets are independent so they run in parallel under "make -j"
-.PHONY: test-include test-include-lint test-include-markdownup test-include-run
+.PHONY: test-include test-include-compile test-include-lint test-include-markdownup test-include-run
 commit: test-include
 test-include: test-include-lint test-include-markdownup test-include-run
-test-include-lint test-include-markdownup test-include-run: $(DEFAULT_VENV_BUILD)
+test-include-compile test-include-lint test-include-markdownup test-include-run: $(DEFAULT_VENV_BUILD)
 test-include-lint:
 	$(DEFAULT_VENV_BIN)/bare -x -m src/bare_script/include/*.bare src/bare_script/include/test/test*.bare
 	$(DEFAULT_VENV_BIN)/bare -s -m src/bare_script/include/test/runTests.bare src/bare_script/include/test/runTestsMarkdownUp.bare
@@ -145,6 +145,18 @@ test-include-markdownup:
 	$(DEFAULT_VENV_BIN)/bare -d -v vUnittestReport true src/bare_script/include/test/runTestsMarkdownUp.bare$(if $(TEST), -v vUnittestTest "'$(TEST)'")
 test-include-run:
 	$(DEFAULT_VENV_BIN)/bare -d -m src/bare_script/include/test/runTests.bare$(if $(TEST), -v vUnittestTest "'$(TEST)'")
+
+# Statement coverage is only recorded by the interpreter, so run the include tests again, compiled, without coverage -
+# the test runner's unittestCoverageStart call only restores the function. The C runtime does not compile.
+TEST_INCLUDE_COMPILE := env BARESCRIPT_COMPILE=all $(DEFAULT_VENV_BIN)/bare -c 'include <unittest.bare>' \
+	-c '__barescriptCoverage = {"enabled": false}' \
+	-c 'unittestCoverageStart = systemPartial(systemGlobalSet, "unittestCoverageStart", unittestCoverageStart)'
+ifeq '$(BARESCRIPT_RUNTIME_C)' ''
+test-include: test-include-compile
+endif
+test-include-compile:
+	$(TEST_INCLUDE_COMPILE) -m src/bare_script/include/test/runTests.bare$(if $(TEST), -v vUnittestTest "'$(TEST)'")
+	$(TEST_INCLUDE_COMPILE) -v vUnittestReport true src/bare_script/include/test/runTestsMarkdownUp.bare$(if $(TEST), -v vUnittestTest "'$(TEST)'")
 
 
 # The BareScript Creator (static/creator) unit tests

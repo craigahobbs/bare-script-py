@@ -2160,8 +2160,8 @@ class TestEvaluateExpression(unittest.TestCase):
 
 
     def test_function_intrinsic_alias_no_args(self):
-        # An intrinsic library function called under another name without arguments fails as the intrinsic fast
-        # path's argument count (len(None)) does, whatever its name - logged, and null
+        # An intrinsic library function called under another name without arguments takes the normal call - arrayNew
+        # returns its null arguments, arrayLength's argument validation fails
         script = barescript_validate_script({
             'statements': [
                 {'return': {'expr': {'function': {'name': 'arrayNew', 'args': [
@@ -2179,7 +2179,6 @@ class TestEvaluateExpression(unittest.TestCase):
         }
         self.assertListEqual(execute_script(script, options), [None, None, None])
         self.assertListEqual(logs, [
-            'BareScript: Function "aliasNew" failed with error: object of type \'NoneType\' has no len()',
             'BareScript: Function "aliasLength" failed with error: object of type \'NoneType\' has no len()'
         ])
 
@@ -3345,6 +3344,27 @@ endwhile
             {'return': {'expr': self._fn('myGet', self._arr(1, 2, 3), self._num(1.0))}}
         ]})
         self.assertEqual(execute_script(script), 2)
+
+    def test_intrinsic_aliased_intrinsic_name(self):
+        # Aliasing an intrinsic to another intrinsic's name calls the aliased function
+        script = barescript_validate_script({'statements': [
+            {'expr': {'expr': self._fn('systemGlobalSet', self._str('arrayGet'), {'variable': 'arrayLength'})}},
+            {'return': {'expr': self._fn('arrayGet', self._arr(5, 6, 7))}}
+        ]})
+        self.assertEqual(execute_script(script), 3)
+
+    def test_intrinsic_name_not_function(self):
+        # A value that is not a function (hashable or not) is called and fails, whatever its name
+        for value, type_name in (([1], 'list'), ({}, 'dict'), (5, 'int')):
+            for func_name in ('arrayGet', 'value'):
+                with self.subTest(type_name=type_name, func_name=func_name):
+                    logs = []
+                    script = barescript_validate_script({'statements': [{'return': {'expr': self._fn(func_name, self._arr(5))}}]})
+                    options = {'globals': {func_name: value}, 'debug': True, 'logFn': logs.append}
+                    self.assertIsNone(execute_script(script, options))
+                    self.assertListEqual(logs, [
+                        f'BareScript: Function "{func_name}" failed with error: \'{type_name}\' object is not callable'
+                    ])
 
     def test_intrinsic_system_global_get(self):
         # systemGlobalGet returns the genuine library function (intrinsics are inlined fast paths,

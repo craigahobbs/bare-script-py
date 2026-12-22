@@ -26,7 +26,8 @@ By default, targets use the pure-Python runtime (`BARESCRIPT_RUNTIME_PY=1`). Set
 
 Package-specific targets:
 
-- `make test-include` — run the `.bare` test suite under `src/bare_script/include/test/` via the `bare` CLI
+- `make test-include` — run the `.bare` test suite under `src/bare_script/include/test/` via the `bare` CLI, interpreted
+  (with coverage) and, with the pure-Python runtime, compiled
 - `make test-include TEST=<name>` — single `.bare` test. This is an **exact** test name, not a glob or pattern
   (`unittest.bare` compares with `!=`), so a prefix like `testSchemaValidate` silently runs 0 tests
 - `make perf` — benchmark BareScript (PyC), BareScript (Py), and Python across the `perf/` test suite (mandelbrot,
@@ -66,6 +67,7 @@ This project follows [Responsible Maintenance](https://craigahobbs.github.io/res
 - **The parser is self-hosted**: `src/bare_script/include/barescriptParser.bare` (a line-for-line port of the former `src/bare_script/parser.py`) is the only parser implementation. `src/bare_script/include_source.py` embeds **every include as its parser-compiled JSON script model** — gzip-compressed, base64-encoded, chunked, and decoded at module load, with `scriptLines` omitted (unused at runtime for system includes) — and the runtimes' system-include code JSON-parses any system include whose text starts with `{`; that's how the parser loads without a native parser and how all system includes skip parsing. `src/bare_script/runtime.py` exports the native-API wrappers `barescript_parse_script` / `barescript_parse_expression` (lazy bootstrap on the package-selected runtime - the C runtime when it's available - raise `BareScriptParserError`), used by the CLI, non-system include parsing, and `runtime_c.c`. The parsed model is validated against the schema in `src/bare_script/include/barescriptModel.bare`.
 - `src/bare_script/runtime.py` — pure-Python `execute_script` / `evaluate_expression`. Implements statement counting (`maxStatements`), coverage recording, and the core interpreter loop. The reference implementation. System includes (`include <name.bare>`) execute from the embedded `SYSTEM_INCLUDES` map in `include_source.py`. Also exports `barescript_lint_script`, an include-like stub that lazily executes the embedded `barescriptLint.bare` include library and computes the async-function names from the globals — used by the CLI's `-x`/`-s` modes and the runtimes' debug-mode include linting (`runtime_c.c` imports it from here).
 - `src/bare_script/include_source.py` — **generated** module (Makefile target; regenerated when `src/bare_script/include/*.bare` or the Makefile's generator script changes) exporting the `SYSTEM_INCLUDES` file-name → model-JSON map — each include file's parser-compiled script model as JSON text, gzip-compressed and base64-encoded, decoded at module load with the standard-library `gzip` and `base64` modules. Checked in; never edit by hand — run `make src/bare_script/include_source.py`. Caveat: regeneration parses the includes with the **previous** embed's parser, so a `barescriptParser.bare` change that alters generated script models needs a second regen pass (`touch src/bare_script/include/barescriptParser.bare && make src/bare_script/include_source.py`) to reach a fixed point; semantics-neutral parser edits converge in one pass. Never delete the generated file to force a rebuild — the generator imports `bare_script`, which needs the embed to exist.
+- `src/bare_script/runtime_compile.py` — compiles script functions to Python for the pure-Python runtime (see "The compiler" below).
 - `src/bare_script/runtime_c.c` — CPython extension that mirrors `runtime.py` for performance (see "C extension" below).
 - `src/bare_script/library.py` — the 100 built-in functions registered in `SCRIPT_FUNCTIONS` (and the 48-alias expression-only set in `EXPRESSION_FUNCTIONS`).
 - `src/bare_script/include.py` — executes the include library (barescriptModel, data, markdown, qrcode, schema, url, etc.) from the embedded include source into a single module-private globals at module import, and exports native stub functions for the include libraries' public functions (`barescript_validate_script`, `data_aggregate`, `markdown_parse`, `schema_parse`, `schema_validate`, `url_encode`, etc.), imported from `bare_script.include`. MarkdownUp-render, app-main, and async include functions are not stubbed. Only the doc build (and the tests) depends on it, so `import bare_script` skips the include bootstrap. The adjacent `src/bare_script/include/` `.bare` directory is a plain data directory — it must not contain an `__init__.py`, which would shadow this module.
@@ -81,6 +83,43 @@ This project follows [Responsible Maintenance](https://craigahobbs.github.io/res
 ### Include library (`src/bare_script/include/*.bare`)
 
 Pure-BareScript libraries (args parsing, data aggregation/charts, markdown rendering, diff, unittest framework, etc.) live under `src/bare_script/include/`. The `.bare` sources are **not** in the shipped package — they ship embedded in the generated `src/bare_script/include_source.py` and are loaded via `include <name.bare>` from its source map. Each has a `testXxx.bare` counterpart in `src/bare_script/include/test/` driven by `unittest.bare`. Modify with `make test-include` (not just `make test`).
+
+### The compiler (`src/bare_script/runtime_compile.py`) - pure Python only
+
+The compiler is a tier above the interpreter that generates a Python function for a script function's (or a script's
+top-level) statements. `runtime.py` remains the reference implementation. The C runtime does not use it. It follows the
+JavaScript repo's `lib/runtimeCompile.js` - the same tiers, control-flow scopes, definite-assignment analysis, fused
+arithmetic, and intrinsic templates, in the same order - so read that repo's compiler notes first. It is **not** a
+line-for-line port, since the two languages reward different code:
+
+- **Statements, not expressions.** Python has no comma operator, so an expression's code is a `_Code` (code, static type,
+  literal, ...) and its non-simple operands are temporaries (`ƒt1`). Every name the compiler generates begins with `ƒ`,
+  which a BareScript name cannot, and is a closure variable, so a script cannot read or change one.
+- **The script's globals are the function's globals**, so a script global is a `LOAD_GLOBAL`. The function's built-ins are
+  a private namespace (`_BUILTINS`) of nulls - an undefined global is null, and `print` is not Python's.
+- **When to compile.** Compiling a statement takes about as long as interpreting it 30 times (nearly all of it in Python's
+  own `compile`), so a function is compiled when its statements have been interpreted 30 times on average - not on its
+  second call, as in JavaScript. A loop that reaches that is entered with compiled code (`compile_loop`), unless it is
+  within another loop. This is what keeps short CLI runs from getting slower.
+- **The statement counter** is on a per-call `Context`, which makes compiled code thread-safe. It counts down, and is
+  updated once for each region of statements between function calls, not for each statement (`_Counts`). The limit is
+  exact, with the JavaScript compiler's exception: a function error that ends a function leaves its region counted.
+- **Counter variables.** A local variable that is only assigned integers and incremented by integers is also kept as a
+  Python integer (`ƒi3` beside `ƒl3`), since indexing an array with a float costs about 30 ns more.
+- **Function errors** are Python exceptions at the call site - `try` is nearly free, so there is no `directError`.
+- **State** is keyed on the script model's ID, for the 256 most recently first-executed scripts (`_SCRIPT_STATES`). A
+  dict cannot be weakly referenced.
+- **`BARESCRIPT_COMPILE`**: `off` interprets only; `all` compiles everything on first use; `force` does so even when
+  coverage is recording; an integer sets the threshold. `off` and the `compile` option are the documented switches.
+  In `src/tests`, `test_function_args_model_mutation` fails under `all` and `force`, and the coverage tests fail under
+  `force`, by design.
+
+The known differences from the interpreter are the JavaScript compiler's, where they apply, and: a host function that
+deletes `statementCount` from the options raises `KeyError` again in each calling function; and a script that replaces an
+intrinsic function while a function that calls it is executing may run a few statements past `maxStatements`.
+
+`src/tests/test_runtime_compile.py` runs a corpus through both tiers, at several thresholds, and asserts identical results
+(including number types), logs, statement counts, and errors. Add to it when changing the compiler.
 
 ### C extension
 

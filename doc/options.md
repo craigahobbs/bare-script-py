@@ -8,6 +8,13 @@
 
    The BareScript runtime options :class:`dict`
 
+   .. attribute:: compile
+      :type: bool, optional
+      :value: True
+
+      If false, interpret the script; default is true, compile script functions to Python. The C runtime does not compile
+      script functions.
+
    .. attribute:: debug
       :type: bool, optional
 

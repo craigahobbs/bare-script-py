@@ -71,6 +71,26 @@ This outputs:
 ```
 
 
+### Compiled Execution
+
+The pure-Python runtime compiles script functions (and top-level loops) that have executed enough
+statements to Python functions. The results are the same either way. The [C runtime](#c-runtime)
+does not compile script functions.
+
+To interpret a script, set the
+[compile option](https://craigahobbs.github.io/bare-script-py/options.html#executescriptoptions)
+to `False`. For example:
+
+```python
+execute_script(script, {'globals': globals, 'compile': False})
+```
+
+To interpret every script, set the `BARESCRIPT_COMPILE` environment variable to `off`.
+
+A script model must not be modified after it is first executed, since its functions may already be
+compiled. Likewise, set any library function overrides in the globals before executing the script.
+
+
 ## The BareScript Library
 
 [The BareScript Library](https://craigahobbs.github.io/bare-script-py/library/)

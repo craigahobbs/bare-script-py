@@ -15,6 +15,7 @@ import threading
 from .include_source import SYSTEM_INCLUDES
 from .library import EXPRESSION_FUNCTIONS, INTRINSICS, SCRIPT_FUNCTIONS
 from .options import url_file_relative
+from .runtime_compile import compile_loop, compile_runtime, compile_script, define_script_function
 from .value import ValueArgsError, value_boolean, value_compare, value_normalize_datetime, value_round_number, value_string, \
     value_type
 
@@ -46,7 +47,10 @@ def execute_script(script, options=None):
     if options is None:
         options = {}
     _execute_script_init(options)
-    return _execute_script_helper(script, script['statements'], options, None, _compute_label_indexes(script['statements']))
+    state, compiled = compile_script(script, options)
+    if compiled is not None:
+        return compiled(options)
+    return _execute_script_helper(script, script['statements'], options, None, _compute_label_indexes(script['statements']), 0, state)
 
 
 # Initialize the script execution options - create the globals dict, if necessary, set the built-in
@@ -65,7 +69,7 @@ def _compute_label_indexes(statements):
     return {statement['label']['name']: ix_statement for ix_statement, statement in enumerate(statements) if 'label' in statement}
 
 
-def _execute_script_helper(script, statements, options, locals_, label_indexes):
+def _execute_script_helper(script, statements, options, locals_, label_indexes, ix_statement=0, state=None):
     globals_ = options['globals']
     max_statements = options.get('maxStatements', DEFAULT_MAX_STATEMENTS)
     options.setdefault('statementCount', 0)
@@ -77,7 +81,6 @@ def _execute_script_helper(script, statements, options, locals_, label_indexes):
 
     # Iterate each script statement
     statements_length = len(statements)
-    ix_statement = 0
     while ix_statement < statements_length:
         statement = statements[ix_statement]
 
@@ -86,6 +89,10 @@ def _execute_script_helper(script, statements, options, locals_, label_indexes):
         options['statementCount'] = statement_count
         if statement_count > max_statements > 0:
             raise BareScriptRuntimeError(script, statement, f'Exceeded maximum script statements ({max_statements})')
+
+        # Count the function's interpreted statements - see runtime_compile.py
+        if state is not None:
+            state.work += 1
 
         # Record the statement coverage
         if has_coverage:
@@ -114,6 +121,12 @@ def _execute_script_helper(script, statements, options, locals_, label_indexes):
                 ix_label = label_indexes.get(jump_label)
                 if ix_label is None:
                     raise BareScriptRuntimeError(script, statement, f"Unknown jump label \"{jump_label}\"")
+
+                # Execute the rest of the statements with compiled code if the loop has executed enough
+                if ix_label < ix_statement and state is not None and not has_coverage:
+                    compiled = compile_loop(state, ix_label, options, locals_)
+                    if compiled is not None:
+                        return compiled(options)
                 ix_statement = ix_label
 
                 # Record the label statement coverage
@@ -132,63 +145,80 @@ def _execute_script_helper(script, statements, options, locals_, label_indexes):
         # Function?
         elif 'function' in statement:
             stmt_function = statement['function']
-            globals_[stmt_function['name']] = \
-                functools.partial(_script_function, script, stmt_function, _compute_label_indexes(stmt_function['statements']))
+            globals_[stmt_function['name']] = define_script_function(script, stmt_function, globals_)
 
         # Include?
         elif 'include' in statement:
-            fetch_fn = options.get('fetchFn')
-            url_fn = options.get('urlFn')
-            for include in statement['include']['includes']:
-                include_url = include['url']
-
-                # Fixup the non-system include URL
-                system_include = include.get('system')
-                if not system_include and url_fn is not None:
-                    include_url = url_fn(include_url)
-
-                # Already included? System include keys are bracketed so they can't collide with local include URLs.
-                include_key = f'<{include_url}>' if system_include else include_url
-                global_includes = _system_global_includes(globals_)
-                if global_includes.get(include_key):
-                    continue
-                global_includes[include_key] = True
-
-                # Get the include script text - system includes from the system include map, otherwise fetch
-                if system_include:
-                    include_text = SYSTEM_INCLUDES.get(include_url)
-                else:
-                    try:
-                        include_text = fetch_fn({'url': include_url}) if fetch_fn is not None else None
-                    except:
-                        include_text = None
-                if include_text is None:
-                    raise BareScriptRuntimeError(script, statement, f'Include of "{include_url}" failed')
-
-                # Parse the include script. A system include starting with "{" is the
-                # parser-compiled JSON script model (all system includes are embedded pre-compiled).
-                if system_include and include_text.startswith('{'):
-                    include_script = json.loads(include_text)
-                else:
-                    include_script = barescript_parse_script(include_text, 1, include_url)
-                if system_include:
-                    include_script['system'] = True
-
-                # Execute the include script
-                include_options = options.copy()
-                include_options['urlFn'] = functools.partial(url_file_relative, include_url)
-                _execute_script_helper(
-                    include_script, include_script['statements'], include_options, None,
-                    _compute_label_indexes(include_script['statements'])
-                )
-
-                # Run the bare-script linter?
-                _lint_include(options, include_script, include_url)
+            _execute_include_statement(script, statement, options)
 
         # Increment the statement counter
         ix_statement += 1
 
     return None
+
+
+# Execute an include statement
+def _execute_include_statement(script, statement, options):
+    fetch_fn = options.get('fetchFn')
+    url_fn = options.get('urlFn')
+    globals_ = options['globals']
+    for include in statement['include']['includes']:
+        include_url = include['url']
+
+        # Fixup the non-system include URL
+        system_include = include.get('system')
+        if not system_include and url_fn is not None:
+            include_url = url_fn(include_url)
+
+        # Already included? System include keys are bracketed so they can't collide with local include URLs.
+        include_key = f'<{include_url}>' if system_include else include_url
+        global_includes = _system_global_includes(globals_)
+        if global_includes.get(include_key):
+            continue
+        global_includes[include_key] = True
+
+        # Get the include script - system includes from the system include map, otherwise fetch
+        if system_include:
+            include_script = _system_include_script(include_url)
+        else:
+            try:
+                include_text = fetch_fn({'url': include_url}) if fetch_fn is not None else None
+            except:
+                include_text = None
+            include_script = barescript_parse_script(include_text, 1, include_url) if include_text is not None else None
+        if include_script is None:
+            raise BareScriptRuntimeError(script, statement, f'Include of "{include_url}" failed')
+
+        # Execute the include script
+        include_options = options.copy()
+        include_options['urlFn'] = functools.partial(url_file_relative, include_url)
+        _execute_script_helper(
+            include_script, include_script['statements'], include_options, None,
+            _compute_label_indexes(include_script['statements'])
+        )
+
+        # Run the bare-script linter?
+        _lint_include(options, include_script, include_url)
+
+
+# The system include script models. A system include's model is parsed once and shared by every execution
+# that includes it, so the compiled code of its functions is shared as well.
+_SYSTEM_INCLUDE_SCRIPTS = {}
+
+
+# Get a system include's script model, or None if there is no such system include
+def _system_include_script(url):
+    include_text = SYSTEM_INCLUDES.get(url)
+    if include_text is None:
+        return None
+    include = _SYSTEM_INCLUDE_SCRIPTS.get(url)
+    if include is None or include[0] is not include_text:
+        # Parse the include script. A system include starting with "{" is the
+        # parser-compiled JSON script model (all system includes are embedded pre-compiled).
+        script = json.loads(include_text) if include_text.startswith('{') else barescript_parse_script(include_text, 1, url)
+        script['system'] = True
+        include = _SYSTEM_INCLUDE_SCRIPTS[url] = (include_text, script)
+    return include[1]
 
 
 # Get the globals' system includes dict (the map of include key to True), creating it if necessary
@@ -363,8 +393,8 @@ def _record_statement_coverage(script, statement, statement_key, coverage_global
 
 
 # Runtime script function implementation
-def _script_function(script, function, label_indexes, args, options):
-    return _execute_script_helper(script, function['statements'], options, _script_function_locals(function, args), label_indexes)
+def _script_function(script, function, label_indexes, args, options, state=None):
+    return _execute_script_helper(script, function['statements'], options, _script_function_locals(function, args), label_indexes, 0, state)
 
 
 # Helper to create a script function's local variables dict from its call arguments
@@ -471,9 +501,10 @@ def _evaluate_expression_helper(expr, options, globals_, locals_, builtins, scri
             try:
                 # Intrinsic fast path: run the body inline, skipping value_args_validate and the
                 # call frame. Bad arguments raise ValueArgsError, handled by the except below exactly
-                # as the normal call would; a call reaching one of these under a different name (an
-                # alias) matches no branch and falls through to the normal call.
-                if func_value in INTRINSICS:
+                # as the normal call would. The function must be the library function of the call's own
+                # name - a call reaching one of these under a different name (an alias, even another
+                # intrinsic's name) takes the normal call.
+                if SCRIPT_FUNCTIONS.get(func_name) is func_value and func_value in INTRINSICS:
                     # arrayNew has no argument validation - handled before the length access below
                     # because func_args is None when the function expression has no arguments
                     if func_name == 'arrayNew':
@@ -612,15 +643,16 @@ def _evaluate_expression_helper(expr, options, globals_, locals_, builtins, scri
                         set_value = func_args[2] if func_args_length >= 3 else None
                         array_value[index_value] = set_value
                         return set_value
-                    if func_name == 'mathSqrt':
-                        if func_args_length < 1:
-                            raise ValueArgsError('x', None)
-                        x_value = func_args[0]
-                        if not isinstance(x_value, (int, float)) or isinstance(x_value, bool) or not x_value >= 0:
-                            raise ValueArgsError('x', x_value)
-                        if func_args_length > 1:
-                            raise ValueArgsError(None, func_args_length)
-                        return math.sqrt(x_value)
+
+                    # mathSqrt - the only remaining intrinsic
+                    if func_args_length < 1:
+                        raise ValueArgsError('x', None)
+                    x_value = func_args[0]
+                    if not isinstance(x_value, (int, float)) or isinstance(x_value, bool) or not x_value >= 0:
+                        raise ValueArgsError('x', x_value)
+                    if func_args_length > 1:
+                        raise ValueArgsError(None, func_args_length)
+                    return math.sqrt(x_value)
 
                 return func_value(func_args, options)
             except BareScriptRuntimeError:
@@ -934,3 +966,15 @@ class BareScriptParserError(Exception):
         self.column_number = column_number
         self.line_number = line_number
         self.script_name = script_name
+
+
+# Set the interpreter's functions for compiled code
+compile_runtime({
+    'compute_label_indexes': _compute_label_indexes,
+    'coverage_name': SYSTEM_GLOBAL_COVERAGE_NAME,
+    'error': BareScriptRuntimeError,
+    'execute': _execute_script_helper,
+    'include': _execute_include_statement,
+    'max_statements': DEFAULT_MAX_STATEMENTS,
+    'script_function': _script_function
+})

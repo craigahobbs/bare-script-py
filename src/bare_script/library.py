@@ -1280,12 +1280,15 @@ _REGEX_MATCH_ALL_ARGS = value_args_model([
 ])
 
 
-# Helper function to create a match model from a metch object
+# Helper function to create a match model from a match object
 def _regex_match_groups(match):
     groups = {'0': match[0]}
-    for ix_group, group_text in enumerate(match.groups(), 1):
-        groups[str(ix_group)] = group_text
-    groups.update(match.groupdict())
+    regex = match.re
+    if regex.groups:
+        for ix_group, group_text in enumerate(match.groups(), 1):
+            groups[str(ix_group)] = group_text
+        if regex.groupindex:
+            groups.update(match.groupdict())
     return {
         'index': match.start(),
         'input': match.string,
@@ -1355,8 +1358,11 @@ _R_REGEX_NEW_END = re.compile(r'\\.|\[(?:\\.|[^\]\\])*\]|\$', re.S)
 # $arg substr: The replacement string. Use "$1", "$2", ... to insert numbered match groups.
 # $return: The updated string
 def _regex_replace(args, unused_options):
-    regex, string, substr = value_args_validate(_REGEX_REPLACE_ARGS, args)
+    return _regex_replace_valid(*value_args_validate(_REGEX_REPLACE_ARGS, args))
 
+
+# The regexReplace function for valid arguments
+def _regex_replace_valid(regex, string, substr):
     # Escape Python escapes
     substr = substr.replace('\\', '\\\\')
 

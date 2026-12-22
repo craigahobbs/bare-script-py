@@ -189,7 +189,6 @@ static PyObject *g_BareScriptRuntimeError;
 static PyObject *g_ValueArgsError;
 static PyObject *g_SCRIPT_FUNCTIONS;
 static PyObject *g_EXPRESSION_FUNCTIONS;
-static PyObject *g_INTRINSICS;
 static PyObject *g_value_string;
 static PyObject *g_value_compare;
 static PyObject *g_value_normalize_datetime;
@@ -244,18 +243,6 @@ static const char *const intrinsic_names[] = { NULL, BS_INTRINSICS(BS_INTRINSIC_
 
 static PyObject *g_intrinsic_names[IN_COUNT];   // interned
 static PyObject *g_intrinsic_fns[IN_COUNT];     // the library function objects
-
-
-// Is a function one of runtime.py's library intrinsic functions?
-static int is_intrinsic_fn(PyObject *func)
-{
-    for (int id = 1; id < IN_LIBRARY; id++) {
-        if (func == g_intrinsic_fns[id]) {
-            return 1;
-        }
-    }
-    return 0;
-}
 
 
 // Get an attribute of the runtime module (a new reference)
@@ -3860,17 +3847,15 @@ static PyObject *call_library(Ctx *ctx, int id, PyObject *const *argv, Py_ssize_
 static BS_INLINE PyObject *call_function(Frame *f, const Inst *inst, PyObject *name, PyObject *func, PyObject *const *argv,
                                Py_ssize_t argc, int args_none)
 {
-    // An intrinsic call site - runtime.py's intrinsic by the call's name, or a library function replica
-    if (inst->x != IN_NONE) {
+    // An intrinsic call site, called with the library function of its own name - runtime.py's intrinsic, or a library
+    // function replica
+    if (inst->x != IN_NONE && func == g_intrinsic_fns[inst->x]) {
         if (inst->x < IN_LIBRARY) {
-            if (func == g_intrinsic_fns[inst->x] || is_intrinsic_fn(func)) {
-                PyObject *result = call_intrinsic(f, inst, name, argv, argc, args_none);
-                if (result != DEFER) {
-                    return result;
-                }
-                func = g_intrinsic_fns[inst->x];
+            PyObject *result = call_intrinsic(f, inst, name, argv, argc, args_none);
+            if (result != DEFER) {
+                return result;
             }
-        } else if (func == g_intrinsic_fns[inst->x]) {
+        } else {
             PyObject *result = call_library(f->ctx, inst->x, argv, argc, args_none);
             if (result != DEFER) {
                 return result != NULL ? result : call_failed(f, inst, name);
@@ -3880,15 +3865,6 @@ static BS_INLINE PyObject *call_function(Frame *f, const Inst *inst, PyObject *n
     if (Py_IS_TYPE(func, &ScriptFunction_Type)) {
         PyObject *result = script_function_call(f->ctx, (ScriptFunction *)func, argv, argc, args_none);
         return result != NULL ? result : call_failed(f, inst, name);
-    }
-    if (is_intrinsic_fn(func)) {
-        // runtime.py's intrinsic fast path takes the argument count (len(None)) whatever the call's name
-        if (args_none) {
-            return call_intrinsic(f, inst, name, argv, argc, args_none);
-        }
-    } else if (PySet_Contains(g_INTRINSICS, func) < 0) {
-        // runtime.py's intrinsic set membership test raises for an unhashable value
-        return call_failed(f, inst, name);
     }
 
     // Call the function with the argument list and the options
@@ -3956,8 +3932,7 @@ static BS_NOINLINE PyObject *vm_call_intrinsic(Frame *f, const Inst *inst)
     CallCache *cache = call_cache_entry(ctx, name);
     PyObject *func = cache->func;
     if (cache->name != name || cache->globals != f->globals || cache->epoch != g_globals_epoch ||
-        (inst->x < IN_LIBRARY ? func != g_intrinsic_fns[inst->x] && !is_intrinsic_fn(func) :
-         func != g_intrinsic_fns[inst->x])) {
+        func != g_intrinsic_fns[inst->x]) {
         return DEFER;
     }
 
@@ -4913,7 +4888,6 @@ static int module_init(void)
         (g_ValueArgsError = PyObject_GetAttrString(runtime, "ValueArgsError")) == NULL ||
         (g_SCRIPT_FUNCTIONS = PyObject_GetAttrString(runtime, "SCRIPT_FUNCTIONS")) == NULL ||
         (g_EXPRESSION_FUNCTIONS = PyObject_GetAttrString(runtime, "EXPRESSION_FUNCTIONS")) == NULL ||
-        (g_INTRINSICS = PyObject_GetAttrString(runtime, "INTRINSICS")) == NULL ||
         (g_value_string = PyObject_GetAttrString(runtime, "value_string")) == NULL ||
         (g_value_compare = PyObject_GetAttrString(runtime, "value_compare")) == NULL ||
         (g_value_normalize_datetime = PyObject_GetAttrString(runtime, "value_normalize_datetime")) == NULL ||
