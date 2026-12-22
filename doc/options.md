@@ -12,8 +12,7 @@
       :type: bool, optional
       :value: True
 
-      If false, interpret the script; default is true, compile script functions to Python. The C runtime does not compile
-      script functions.
+      If false, interpret the script; default is true, compile script functions to Python
 
    .. attribute:: debug
       :type: bool, optional

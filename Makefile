@@ -23,40 +23,16 @@ SPHINX_DOC := doc
 TESTS_REQUIRE := schema-markdown
 
 
-# Use Python runtime, unless BARESCRIPT_RUNTIME_C is set
-ifeq '$(BARESCRIPT_RUNTIME_C)' ''
-export BARESCRIPT_RUNTIME_PY=1
-DOCKER_ENV := -e BARESCRIPT_RUNTIME_PY=1
-else
-unexport BARESCRIPT_RUNTIME_PY
-endif
-
-
 # Include python-build
 include Makefile.base
 
 
 help:
-	@echo "            [perf|runtime-c|sync|test-creator|test-emacs|test-include]"
+	@echo "            [perf|sync|test-creator|test-emacs|test-include]"
 
 
 clean:
-	rm -rf Makefile.base pylintrc src/bare_script/*.so
-
-
-# The C runtime extension is built by the venv's editable install - rebuild the venv when its source changes
-$(DEFAULT_VENV_BUILD): src/bare_script/runtime_c.c
-
-
-# Re-verify with the C runtime - a prerequisite rather than a commit recipe so it runs in parallel with the
-# Python-runtime gate under "make -j"; the explicit prerequisites keep the sub-make from racing the outer
-# make on venv creation and include-source generation
-ifeq '$(BARESCRIPT_RUNTIME_C)' ''
-.PHONY: commit-runtime-c
-commit: commit-runtime-c
-commit-runtime-c: $(DEFAULT_VENV_BUILD) src/bare_script/include_source.py
-	$(MAKE) test test-include BARESCRIPT_RUNTIME_C=1
-endif
+	rm -rf Makefile.base pylintrc
 
 
 .PHONY: sync
@@ -136,7 +112,7 @@ export INCLUDE_SOURCE_PY
 # The include-test sub-targets are independent so they run in parallel under "make -j"
 .PHONY: test-include test-include-compile test-include-lint test-include-markdownup test-include-run
 commit: test-include
-test-include: test-include-lint test-include-markdownup test-include-run
+test-include: test-include-compile test-include-lint test-include-markdownup test-include-run
 test-include-compile test-include-lint test-include-markdownup test-include-run: $(DEFAULT_VENV_BUILD)
 test-include-lint:
 	$(DEFAULT_VENV_BIN)/bare -x -m src/bare_script/include/*.bare src/bare_script/include/test/test*.bare
@@ -147,13 +123,10 @@ test-include-run:
 	$(DEFAULT_VENV_BIN)/bare -d -m src/bare_script/include/test/runTests.bare$(if $(TEST), -v vUnittestTest "'$(TEST)'")
 
 # Statement coverage is only recorded by the interpreter, so run the include tests again, compiled, without coverage -
-# the test runner's unittestCoverageStart call only restores the function. The C runtime does not compile.
+# the test runner's unittestCoverageStart call only restores the function
 TEST_INCLUDE_COMPILE := env BARESCRIPT_COMPILE=all $(DEFAULT_VENV_BIN)/bare -c 'include <unittest.bare>' \
 	-c '__barescriptCoverage = {"enabled": false}' \
 	-c 'unittestCoverageStart = systemPartial(systemGlobalSet, "unittestCoverageStart", unittestCoverageStart)'
-ifeq '$(BARESCRIPT_RUNTIME_C)' ''
-test-include: test-include-compile
-endif
 test-include-compile:
 	$(TEST_INCLUDE_COMPILE) -m src/bare_script/include/test/runTests.bare$(if $(TEST), -v vUnittestTest "'$(TEST)'")
 	$(TEST_INCLUDE_COMPILE) -v vUnittestReport true src/bare_script/include/test/runTestsMarkdownUp.bare$(if $(TEST), -v vUnittestTest "'$(TEST)'")
@@ -355,19 +328,13 @@ perf: $(DEFAULT_VENV_BUILD)
 	mkdir -p $(dir $(PERF_CSV_TMP))
 	echo "language,test,runs,timeMs" > $(PERF_CSV_TMP)
 	set -e; set -o pipefail; for X in $$(seq 1 $(PERF_RUNS)); do \
-		echo "Run $$X of $(PERF_RUNS) - BareScript (PyC)"; \
-		BARESCRIPT_RUNTIME_PY= $(DEFAULT_VENV_BIN)/bare perf/test.bare -v vLanguage "'BareScript (PyC)'" \
-		    -v vTimeFloor $(PERF_TIME_FLOOR)$(if $(TEST), -v vTest "'$(TEST)'") >> $(PERF_CSV_TMP); \
 		echo "Run $$X of $(PERF_RUNS) - BareScript (Py)"; \
-		BARESCRIPT_RUNTIME_PY=1 $(DEFAULT_VENV_BIN)/bare perf/test.bare -v vLanguage "'BareScript (Py)'" \
+		$(DEFAULT_VENV_BIN)/bare perf/test.bare -v vLanguage "'BareScript (Py)'" \
 		    -v vTimeFloor $(PERF_TIME_FLOOR)$(if $(TEST), -v vTest "'$(TEST)'") >> $(PERF_CSV_TMP); \
 		echo "Run $$X of $(PERF_RUNS) - Python"; \
 		$(DEFAULT_VENV_PYTHON) perf/test.py "Python"$(if $(TEST), "$(TEST)") >> $(PERF_CSV_TMP); \
-$(if $(TEST),,		echo "Run $$X of $(PERF_RUNS) - BareScript (PyC) testSuite"; \
-		{ BARESCRIPT_RUNTIME_PY= /usr/bin/time -p $(DEFAULT_VENV_BIN)/bare -d -m src/bare_script/include/test/runTests.bare > /dev/null; } 2>&1 \
-		    | awk '/^real/ { printf "BareScript (PyC),testSuite,1000,%.0f\n", $$2 * 1000 }' >> $(PERF_CSV_TMP); \
-		echo "Run $$X of $(PERF_RUNS) - BareScript (Py) testSuite"; \
-		{ BARESCRIPT_RUNTIME_PY=1 /usr/bin/time -p $(DEFAULT_VENV_BIN)/bare -d -m src/bare_script/include/test/runTests.bare > /dev/null; } 2>&1 \
+$(if $(TEST),,		echo "Run $$X of $(PERF_RUNS) - BareScript (Py) testSuite"; \
+		{ /usr/bin/time -p $(DEFAULT_VENV_BIN)/bare -d -m src/bare_script/include/test/runTests.bare > /dev/null; } 2>&1 \
 		    | awk '/^real/ { printf "BareScript (Py),testSuite,1000,%.0f\n", $$2 * 1000 }' >> $(PERF_CSV_TMP); \
 )	done
 ifneq '$(PERF_MERGE)' ''
@@ -416,13 +383,3 @@ for ix_test, (test, timings) in enumerate(sorted(test_timings.items())):
         print(f'    {language} - {time_ms * run_multiplier:.1f} milliseconds per {per_runs} ({number_trim(time_ms / best_timing, 1)}x)')
 endef
 export PERF_PY
-
-
-# Port runtime to C for performance
-.PHONY: runtime-c
-runtime-c:
-	$(if $(OPTIMIZE_OLLAMA), ANTHROPIC_BASE_URL=http://localhost:11434 ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY="" )claude \
-		--enable-auto-mode \
-		--model $(if $(OPTIMIZE_MODEL),$(OPTIMIZE_MODEL),opus) \
-		--effort $(if $(OPTIMIZE_EFFORT),$(OPTIMIZE_EFFORT),high) \
-		"$$(cat perf/claude-runtime-c.md)"

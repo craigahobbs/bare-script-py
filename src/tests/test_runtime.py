@@ -1568,24 +1568,6 @@ endfunction
         self.assertListEqual(results, [barescript_parse_script('a = 1 + 2')] * 8)
 
 
-    # The parse and lint wrappers' include libraries run on the package-selected runtime
-    def test_barescript_parse_script_package_runtime(self):
-        package_execute_script = bare_script.execute_script
-        includes = []
-        def execute_script_spy(script, options=None):
-            includes.append(script['statements'][0]['include']['includes'][0]['url'])
-            return package_execute_script(script, options)
-        bare_script.runtime._PARSER_GLOBALS = None # pylint: disable=protected-access
-        bare_script.runtime._LINT_GLOBALS = None # pylint: disable=protected-access
-        bare_script.execute_script = execute_script_spy
-        try:
-            script = barescript_parse_script('a = 1')
-            self.assertListEqual(barescript_lint_script(script), [])
-        finally:
-            bare_script.execute_script = package_execute_script
-        self.assertListEqual(includes, ['barescriptParser.bare', 'barescriptLint.bare'])
-
-
     def test_barescript_lint_script_threads(self):
         bare_script.runtime._LINT_GLOBALS = None # pylint: disable=protected-access
         script = barescript_validate_script({'statements': [], 'scriptName': 'test.bare', 'scriptLines': []})
@@ -2145,8 +2127,7 @@ class TestEvaluateExpression(unittest.TestCase):
 
 
     def test_function_library_override(self):
-        # A library function name overridden in globals must be called instead of the library
-        # implementation (guards the C runtime's library intrinsics)
+        # A library function name overridden in globals must be called instead of the library implementation
         script = barescript_validate_script({
             'statements': [
                 {'return': {
@@ -3209,9 +3190,7 @@ endwhile
         self.assertIsNone(run({'function': {'name': 'arrayNew'}}))
 
     def test_intrinsic_zero_args_next_instruction(self):
-        # A call with zero arguments has no argument DATA words - the C runtime's intrinsic fast path must not read
-        # the next instruction (here, a jump past a long "else") as argument registers. The read is out of bounds,
-        # so a build with AddressSanitizer reports it; without one it crashes only when the memory isn't mapped.
+        # Intrinsic calls with zero arguments, followed by a jump past a long "else"
         script = barescript_parse_script(
             'function zeroArgs(c):\n    if c:\n        x = []\n        y = {}\n    else:\n'
             + '        z = 0\n' + '        z = z + 1\n' * 300
@@ -3436,8 +3415,7 @@ endwhile
                              ['9223372036854775808', '8000000000000000', '18446744073709551616', '9223372036854774784'])
 
     def test_library_string_encode_surrogate(self):
-        # Unpaired surrogates are encoded as the replacement character - the C runtime's inlined stringEncode defers
-        # these strings to the library function
+        # Unpaired surrogates are encoded as the replacement character
         script = barescript_parse_script([
             "return [ \\",
             "    stringEncode('a' + stringFromCharCode(55296) + 'b'), stringEncode(stringFromCharCode(56320, 55296)), stringEncode('é') \\",

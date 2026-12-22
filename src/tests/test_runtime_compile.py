@@ -12,13 +12,10 @@ import threading
 import unittest
 import unittest.mock
 
-from bare_script import BareScriptRuntimeError, barescript_parse_script
+from bare_script import BareScriptRuntimeError, barescript_parse_script, execute_script
 from bare_script import runtime_compile
 from bare_script.library import SCRIPT_FUNCTIONS
 from bare_script.runtime_compile import COMPILE_SETTINGS, ScriptFunction, compile_configure
-
-# The pure-Python runtime - the C runtime does not compile
-from bare_script.runtime import execute_script
 
 
 # Get a value's exact representation - the compiler must not change a number's type or sign

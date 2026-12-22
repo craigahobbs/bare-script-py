@@ -5,8 +5,6 @@
 bare-script package
 """
 
-import os
-
 from .options import \
     fetch_http, \
     fetch_read_only, \
@@ -19,12 +17,6 @@ from .runtime import \
     BareScriptRuntimeError, \
     barescript_lint_script, \
     barescript_parse_expression, \
-    barescript_parse_script
-
-if not os.environ.get('BARESCRIPT_RUNTIME_PY'): # pragma: no cover
-    try:
-        from .runtime_c import evaluate_expression, execute_script
-    except ImportError:
-        from .runtime import evaluate_expression, execute_script
-else:
-    from .runtime import evaluate_expression, execute_script
+    barescript_parse_script, \
+    evaluate_expression, \
+    execute_script

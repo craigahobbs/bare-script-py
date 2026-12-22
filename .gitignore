@@ -5,7 +5,6 @@
 /dist/
 /pylintrc
 /src/*.egg-info/
-/src/bare_script/*.so
 __pycache__/
 *.elc
 .DS_Store

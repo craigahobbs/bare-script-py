@@ -18,19 +18,15 @@ Local Makefile overrides:
 
 - `SPHINX_DOC` — `doc`
 - `TESTS_REQUIRE` — `schema-markdown`
-- `commit` also depends on `test-creator`, `test-emacs`, and `commit-runtime-c` (re-runs `test` + `test-include` with the
-  C runtime)
-- `clean` also removes `src/bare_script/*.so`
-
-By default, targets use the pure-Python runtime (`BARESCRIPT_RUNTIME_PY=1`). Set `BARESCRIPT_RUNTIME_C=1` to exercise the compiled C runtime instead; `make commit` runs both.
+- `commit` also depends on `test-include`, `test-creator`, and `test-emacs`
 
 Package-specific targets:
 
 - `make test-include` — run the `.bare` test suite under `src/bare_script/include/test/` via the `bare` CLI, interpreted
-  (with coverage) and, with the pure-Python runtime, compiled
+  (with coverage) and compiled
 - `make test-include TEST=<name>` — single `.bare` test. This is an **exact** test name, not a glob or pattern
   (`unittest.bare` compares with `!=`), so a prefix like `testSchemaValidate` silently runs 0 tests
-- `make perf` — benchmark BareScript (PyC), BareScript (Py), and Python across the `perf/` test suite (mandelbrot,
+- `make perf` — benchmark BareScript (Py) and Python across the `perf/` test suite (mandelbrot,
   schemaParse, schemaValidate, markdownParse, markdownElements, urlEncode, urlDecode, and the BareScript-only
   qrcodeMatrix; the markdown and qrcode tests aren't supported by the native Python program. urlEncode/urlDecode race
   `urlEncodeQueryString`/`urlDecodeQueryString` against schema-markdown's `encode_query_string`/`decode_query_string`,
@@ -64,17 +60,16 @@ This project follows [Responsible Maintenance](https://craigahobbs.github.io/res
 
 ### Modules
 
-- **The parser is self-hosted**: `src/bare_script/include/barescriptParser.bare` (a line-for-line port of the former `src/bare_script/parser.py`) is the only parser implementation. `src/bare_script/include_source.py` embeds **every include as its parser-compiled JSON script model** — gzip-compressed, base64-encoded, chunked, and decoded at module load, with `scriptLines` omitted (unused at runtime for system includes) — and the runtimes' system-include code JSON-parses any system include whose text starts with `{`; that's how the parser loads without a native parser and how all system includes skip parsing. `src/bare_script/runtime.py` exports the native-API wrappers `barescript_parse_script` / `barescript_parse_expression` (lazy bootstrap on the package-selected runtime - the C runtime when it's available - raise `BareScriptParserError`), used by the CLI, non-system include parsing, and `runtime_c.c`. The parsed model is validated against the schema in `src/bare_script/include/barescriptModel.bare`.
-- `src/bare_script/runtime.py` — pure-Python `execute_script` / `evaluate_expression`. Implements statement counting (`maxStatements`), coverage recording, and the core interpreter loop. The reference implementation. System includes (`include <name.bare>`) execute from the embedded `SYSTEM_INCLUDES` map in `include_source.py`. Also exports `barescript_lint_script`, an include-like stub that lazily executes the embedded `barescriptLint.bare` include library and computes the async-function names from the globals — used by the CLI's `-x`/`-s` modes and the runtimes' debug-mode include linting (`runtime_c.c` imports it from here).
+- **The parser is self-hosted**: `src/bare_script/include/barescriptParser.bare` (a line-for-line port of the former `src/bare_script/parser.py`) is the only parser implementation. `src/bare_script/include_source.py` embeds **every include as its parser-compiled JSON script model** — gzip-compressed, base64-encoded, chunked, and decoded at module load, with `scriptLines` omitted (unused at runtime for system includes) — and the runtime's system-include code JSON-parses any system include whose text starts with `{`; that's how the parser loads without a native parser and how all system includes skip parsing. `src/bare_script/runtime.py` exports the native-API wrappers `barescript_parse_script` / `barescript_parse_expression` (lazy bootstrap, raise `BareScriptParserError`), used by the CLI and non-system include parsing. The parsed model is validated against the schema in `src/bare_script/include/barescriptModel.bare`.
+- `src/bare_script/runtime.py` — `execute_script` / `evaluate_expression`. Implements statement counting (`maxStatements`), coverage recording, and the core interpreter loop. The reference implementation. System includes (`include <name.bare>`) execute from the embedded `SYSTEM_INCLUDES` map in `include_source.py`. Also exports `barescript_lint_script`, an include-like stub that lazily executes the embedded `barescriptLint.bare` include library and computes the async-function names from the globals — used by the CLI's `-x`/`-s` modes and the runtime's debug-mode include linting.
 - `src/bare_script/include_source.py` — **generated** module (Makefile target; regenerated when `src/bare_script/include/*.bare` or the Makefile's generator script changes) exporting the `SYSTEM_INCLUDES` file-name → model-JSON map — each include file's parser-compiled script model as JSON text, gzip-compressed and base64-encoded, decoded at module load with the standard-library `gzip` and `base64` modules. Checked in; never edit by hand — run `make src/bare_script/include_source.py`. Caveat: regeneration parses the includes with the **previous** embed's parser, so a `barescriptParser.bare` change that alters generated script models needs a second regen pass (`touch src/bare_script/include/barescriptParser.bare && make src/bare_script/include_source.py`) to reach a fixed point; semantics-neutral parser edits converge in one pass. Never delete the generated file to force a rebuild — the generator imports `bare_script`, which needs the embed to exist.
-- `src/bare_script/runtime_compile.py` — compiles script functions to Python for the pure-Python runtime (see "The compiler" below).
-- `src/bare_script/runtime_c.c` — CPython extension that mirrors `runtime.py` for performance (see "C extension" below).
+- `src/bare_script/runtime_compile.py` — compiles script functions to Python (see "The compiler" below).
 - `src/bare_script/library.py` — the 100 built-in functions registered in `SCRIPT_FUNCTIONS` (and the 48-alias expression-only set in `EXPRESSION_FUNCTIONS`).
 - `src/bare_script/include.py` — executes the include library (barescriptModel, data, markdown, qrcode, schema, url, etc.) from the embedded include source into a single module-private globals at module import, and exports native stub functions for the include libraries' public functions (`barescript_validate_script`, `data_aggregate`, `markdown_parse`, `schema_parse`, `schema_validate`, `url_encode`, etc.), imported from `bare_script.include`. MarkdownUp-render, app-main, and async include functions are not stubbed. Only the doc build (and the tests) depends on it, so `import bare_script` skips the include bootstrap. The adjacent `src/bare_script/include/` `.bare` directory is a plain data directory — it must not contain an `__init__.py`, which would shadow this module.
 - `src/bare_script/wsgi.py` — `wsgi_application` hosts a BareScript application function as a WSGI application: the script executes once against an in-memory source map, and each request calls the function with a JSON-safe copy of the environ (the module docstrings cover the details). `wsgi_load_source` and `wsgi_load_statics` build the source map and the static-file map the host passes to `wsgiStaticRequests`. The `wsgi.bare` include library builds schema-validated JSON API application functions (`wsgiCreateAPIApplication`) on top of it.
 - `src/bare_script/value.py` — type coercion and comparison primitives (`value_type`, `value_compare`, `value_args_validate`, etc.). Argument validation is declarative via `value_args_model`.
 - `src/bare_script/options.py` — fetch implementations: HTTP via urllib3 and local files.
-- `src/bare_script/__init__.py` — public surface (`execute_script`, `barescript_parse_script`, `barescript_parse_expression`, `evaluate_expression`, `barescript_lint_script`, plus fetch/log helpers). Imports from `runtime_c` when the compiled `.so` is present unless `BARESCRIPT_RUNTIME_PY=1` is set. The include module is not imported or re-exported here — import its stubs from `bare_script.include` (e.g. `from bare_script.include import schema_parse`). Otherwise, callers should import from `bare_script`, not submodules.
+- `src/bare_script/__init__.py` — public surface (`execute_script`, `barescript_parse_script`, `barescript_parse_expression`, `evaluate_expression`, `barescript_lint_script`, plus fetch/log helpers). The include module is not imported or re-exported here — import its stubs from `bare_script.include` (e.g. `from bare_script.include import schema_parse`). Otherwise, callers should import from `bare_script`, not submodules.
 
 ### CLI
 
@@ -84,10 +79,10 @@ This project follows [Responsible Maintenance](https://craigahobbs.github.io/res
 
 Pure-BareScript libraries (args parsing, data aggregation/charts, markdown rendering, diff, unittest framework, etc.) live under `src/bare_script/include/`. The `.bare` sources are **not** in the shipped package — they ship embedded in the generated `src/bare_script/include_source.py` and are loaded via `include <name.bare>` from its source map. Each has a `testXxx.bare` counterpart in `src/bare_script/include/test/` driven by `unittest.bare`. Modify with `make test-include` (not just `make test`).
 
-### The compiler (`src/bare_script/runtime_compile.py`) - pure Python only
+### The compiler (`src/bare_script/runtime_compile.py`)
 
 The compiler is a tier above the interpreter that generates a Python function for a script function's (or a script's
-top-level) statements. `runtime.py` remains the reference implementation. The C runtime does not use it. It follows the
+top-level) statements. `runtime.py` remains the reference implementation. It follows the
 JavaScript repo's `lib/runtimeCompile.js` - the same tiers, control-flow scopes, definite-assignment analysis, fused
 arithmetic, and intrinsic templates, in the same order - so read that repo's compiler notes first. It is **not** a
 line-for-line port, since the two languages reward different code:
@@ -121,14 +116,6 @@ intrinsic function while a function that calls it is executing may run a few sta
 `src/tests/test_runtime_compile.py` runs a corpus through both tiers, at several thresholds, and asserts identical results
 (including number types), logs, statement counts, and errors. Add to it when changing the compiler.
 
-### C extension
-
-`runtime_c.c` implements the core execution loop in C for performance. It is compiled via `setup.py` using `OptionalBuildExt`, which swallows build failures so the package still installs and the pure-Python runtime takes over. Only `runtime_c.c` is checked in; the compiled `.so` is gitignored and built locally by the `make` venv build's editable install, which depends on `runtime_c.c` so that editing it rebuilds the extension on the next `make` (there is no separate build step - a stale `.so` would otherwise be tested silently).
-
-When optimizing `runtime_c.c`, do **not** target debug-mode-only paths such as coverage recording (`record_statement_coverage`). `make test-include` runs in debug mode (`bare -d`), so coverage shows up hot in profiles, but production BareScript runs without it. Optimize the non-debug execution path: expression evaluation, statement dispatch, function call setup, dict lookups, value coercion.
-
-`make runtime-c` invokes Claude Code (configurable via `OPTIMIZE_MODEL`, `OPTIMIZE_EFFORT`) against the prompt in `perf/claude-runtime-c.md` to drive porting/optimization work on the extension.
-
 ### Library function documentation
 
 `library.py` and `.bare` files use the `# $function:` doc-comment convention. `baredocCLI.bare` (run via the `bare` CLI in the `doc` target) reads these to generate the library documentation model JSON (e.g. `library-builtin.json`). To add a new built-in function:
@@ -153,7 +140,6 @@ When optimizing `runtime_c.c`, do **not** target debug-mode-only paths such as c
   Fix the code rather than adding a NOTICE - usually a guard before a nested call such as
   `objectGet(objectGet(expr, 'function'), 'name')`, whose inner call returns null for some inputs.
 - All `src/bare_script/` code must keep line + branch coverage at 100%. New code without tests will fail `make commit`. Beware: defensive checks that become unreachable after a refactor (e.g. a `continue` guard left in place when the surrounding logic now guarantees its condition is false) will break coverage. Either remove the dead check and rely on the proven invariant, or add a test that exercises the defensive path.
-- `runtime.py` and `runtime_c.c` are kept structurally aligned — when changing one, mirror the change in the other. `runtime.py` is the reference implementation.
 - BareScript literals: write objects as `{}` / `{'key': value}` and arrays as `[]` / `[a, b]` — never `objectNew()`
   or `arrayNew()`. The parser lowers both literal forms to the same `objectNew` / `arrayNew` AST nodes, so this is
   purely stylistic with no perf difference. (`arrayNewSize(n, value)` is a different function and stays.)
@@ -180,14 +166,14 @@ their deltas in the same runs are a free noise control.
 
 Same-session alone is not enough for small deltas — load drifts a few percent even within minutes, enough to fake or mask a win. For A/B comparisons, interleave the configurations in one loop (baseline, then candidate, repeated 3×) and compare best-of-N per configuration. This works for runtime changes too: save baseline and candidate copies of the changed module (e.g. `src/bare_script/runtime.py`) and copy the right one into place before each perf invocation — each `bare` run is a fresh process, so swapping files between invocations is safe.
 
-To find pure-Python runtime hot spots, profile a perf test directly:
+To find runtime hot spots, profile a perf test directly:
 
 ```bash
-BARESCRIPT_RUNTIME_PY=1 build/venv/system/bin/python -m cProfile -s tottime -m bare_script \
+build/venv/system/bin/python -m cProfile -s tottime -m bare_script \
     perf/test.bare -v vLanguage "'Py'" -v vTest "'schemaValidate'"
 ```
 
-The interpreter loop dominates every workload — `_evaluate_expression_helper` recursion, dict lookups, and Python call overhead, not the library functions — so pure-Python optimization effort goes to eliminating per-node calls and per-call work.
+Compiled functions appear as `<barescript markdownParser.bare>:2(bs_markdownParseInternal)` rows, beside the library and value functions they call. Set `BARESCRIPT_COMPILE=off` to profile the interpreter instead - `_evaluate_expression_helper` recursion, dict lookups, and Python call overhead dominate every workload there, so its optimization effort goes to eliminating per-node calls and per-call work.
 
 Prefer a *real* document over a synthetic one for the harness input. The distribution of features in real content — span density, link patterns, code-block sizes, paragraph length — reflects what users actually feed the library; a hand-built blob can over-weight one feature and miss the actual bottleneck. For markdown-rendering work, `static/language/README.md` is a convenient ~24 KB sample. Two practical notes:
 
@@ -249,8 +235,6 @@ what the callee handles, or a name that does not match its neighbors. What is sp
   leave that copy alone until the two are reconnected.
 - Confirm the timings did not move: a "simplification" that costs 5% on `schemaValidate` or
   `markdownParse` is an optimization question, not a simplification, and belongs in the other loop.
-- The C extension does not change how a `.bare` file should read; measure with
-  `BARESCRIPT_RUNTIME_PY=1` and without, so a change is not judged on one runtime alone.
 
 ## Cross-repo workflow / tandem development
 

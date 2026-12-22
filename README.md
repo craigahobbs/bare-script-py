@@ -73,9 +73,8 @@ This outputs:
 
 ### Compiled Execution
 
-The pure-Python runtime compiles script functions (and top-level loops) that have executed enough
-statements to Python functions. The results are the same either way. The [C runtime](#c-runtime)
-does not compile script functions.
+Script functions (and top-level loops) that execute enough statements are compiled to Python
+functions. The results are the same either way.
 
 To interpret a script, set the
 [compile option](https://craigahobbs.github.io/bare-script-py/options.html#executescriptoptions)
@@ -292,20 +291,9 @@ code and its tests from your specification, then serves the application in your 
 creator keeps a history of your projects so you can refine a specification and create it again.
 
 
-## C Runtime
-
-The package ships with an optional CPython C extension, `runtime_c`, that mirrors the pure-Python
-runtime for faster script execution. The compiled extension is used automatically when available;
-set the environment variable `BARESCRIPT_RUNTIME_PY=1` to force the pure-Python runtime.
-
-The extension supports CPython 3.10 and later on both the default (GIL) and free-threaded Python
-builds. Benchmarks comparing the C runtime, the pure-Python runtime, and native Python are on the
-[BareScript (C) Performance](https://craigahobbs.github.io/bare-script-c/perf/).
-
-
 ## Thread Safety
 
-Both runtimes may be used from multiple threads, including on the free-threaded (no-GIL) Python
+BareScript may be used from multiple threads, including on the free-threaded (no-GIL) Python
 builds. Script models and a `globals` dict may be shared across threads once populated - for example,
 execute a script that defines functions once, then call those functions concurrently. Each
 concurrently executing thread must pass its own `options` dict to `execute_script`, since the runtime
