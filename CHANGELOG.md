@@ -1,5 +1,11 @@
 # Changelog
 
+## 5.3.2 (2026-12-21)
+
+- [7ec7ca2](https://github.com/craigahobbs/bare-script-py/commit/7ec7ca2) - remove the C runtime extension - the package is pure Python and installs without a C compiler; scripts that used the extension run slower than they did with it, by 1.2 to 8 times on the performance tests
+
+- [0eecb64](https://github.com/craigahobbs/bare-script-py/commit/0eecb64) - compile script functions to Python - 3 to 25 times faster; the compile option turns it off; fix calls to a library function aliased to another library function's name
+
 ## 5.3.1 (2026-12-21)
 
 - [de73b5b](https://github.com/craigahobbs/bare-script-py/commit/de73b5b) - fix the C runtime's intrinsic fast path reading past its registers - a call with zero arguments has no argument DATA words, so it read the next instruction's fields as argument registers
