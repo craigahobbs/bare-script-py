@@ -1,6 +1,8 @@
 # Licensed under the MIT License
 # https://github.com/craigahobbs/bare-script-py/blob/main/LICENSE
 
+# pylint: disable=missing-function-docstring, missing-module-docstring
+
 import math
 from datetime import datetime
 from sys import argv
@@ -8,12 +10,12 @@ from sys import argv
 from schema_markdown import decode_query_string, encode_query_string, parse_schema_markdown, validate_type
 
 
-language = argv[1] if len(argv) > 1 else 'Python'
-testArg = argv[2] if len(argv) > 2 else None
+LANGUAGE = argv[1] if len(argv) > 1 else 'Python'
+TEST_ARG = argv[2] if len(argv) > 2 else None
 
 # The performance tests and their iteration counts - tuned so the fastest runtime's measurement stays well above
 # millisecond timer resolution while the slowest runtime's measurement doesn't run excessively long
-perfTests = {
+PERF_TESTS = {
     'mandelbrot': 1,
     'schemaParse': 250,
     'schemaValidate': 250,
@@ -21,106 +23,107 @@ perfTests = {
     'urlDecode': 2000
 }
 
+
 def main():
-    for test in ([testArg] if testArg is not None else perfTests.keys()):
+    for test in ([TEST_ARG] if TEST_ARG is not None else PERF_TESTS.keys()):
         # Skip tests this program doesn't implement (e.g. BareScript-only tests)
-        runs = perfTests.get(test)
+        runs = PERF_TESTS.get(test)
         if runs is None:
             continue
-        timeMs = perfRun(test, runs)
-        print(f'{language},{test},{runs},{timeMs}')
+        time_ms = perf_run(test, runs)
+        print(f'{LANGUAGE},{test},{runs},{time_ms}')
 
 
-def perfRun(test, iterations):
+def perf_run(test, iterations):
     # mandelbrot?
     if test == 'mandelbrot':
         # Compute the "seahorse valley", a computationally dense region on the Mandelbrot set boundary
-        timeBegin = datetime.now()
+        time_begin = datetime.now()
         for _ in range(iterations):
-            mandelbrotSet(120, 80, -0.75, 0.1, 0.05, 60)
-        timeEnd = datetime.now()
+            mandelbrot_set(120, 80, -0.75, 0.1, 0.05, 60)
+        time_end = datetime.now()
 
     # schemaParse?
     elif test == 'schemaParse':
         # Warmup
-        parse_schema_markdown(schemaText)
+        parse_schema_markdown(SCHEMA_TEXT)
 
-        timeBegin = datetime.now()
+        time_begin = datetime.now()
         for _ in range(iterations):
-            parse_schema_markdown(schemaText)
-        timeEnd = datetime.now()
+            parse_schema_markdown(SCHEMA_TEXT)
+        time_end = datetime.now()
 
     # schemaValidate?
     elif test == 'schemaValidate':
         # Warmup
-        types = parse_schema_markdown(schemaText)
+        types = parse_schema_markdown(SCHEMA_TEXT)
         validate_type(types, 'Types', types)
 
-        timeBegin = datetime.now()
+        time_begin = datetime.now()
         for _ in range(iterations):
             validate_type(types, 'Types', types)
-        timeEnd = datetime.now()
+        time_end = datetime.now()
 
     # urlEncode?
     elif test == 'urlEncode':
         # Warmup
-        encode_query_string(urlArgs)
+        encode_query_string(URL_ARGS)
 
-        timeBegin = datetime.now()
+        time_begin = datetime.now()
         for _ in range(iterations):
-            encode_query_string(urlArgs)
-        timeEnd = datetime.now()
+            encode_query_string(URL_ARGS)
+        time_end = datetime.now()
 
     # urlDecode?
-    elif test == 'urlDecode':
+    else: # test == 'urlDecode'
         # Warmup
-        decode_query_string(urlHash)
+        decode_query_string(URL_HASH)
 
-        timeBegin = datetime.now()
+        time_begin = datetime.now()
         for _ in range(iterations):
-            decode_query_string(urlHash)
-        timeEnd = datetime.now()
+            decode_query_string(URL_HASH)
+        time_end = datetime.now()
 
-    return (timeEnd - timeBegin).total_seconds() * 1000
+    return (time_end - time_begin).total_seconds() * 1000
 
 
-def mandelbrotSet(width, height, xCoord, yCoord, xRange, maxIter):
+def mandelbrot_set(width, height, x_coord, y_coord, x_range, max_iter):
     # Compute the set extents
-    yRange = (height / width) * xRange
-    xMin = xCoord - 0.5 * xRange
-    yMin = yCoord - 0.5 * yRange
+    y_range = (height / width) * x_range
+    x_min = x_coord - 0.5 * x_range
+    y_min = y_coord - 0.5 * y_range
 
     # Compute each pixel in the set
     ix = 0
     while ix < width:
         iy = 0
         while iy < height:
-            xValue = xMin + (ix / (width - 1)) * xRange
-            yValue = yMin + (iy / (height - 1)) * yRange
-            mandelbrotValue(xValue, yValue, maxIter)
+            x_value = x_min + (ix / (width - 1)) * x_range
+            y_value = y_min + (iy / (height - 1)) * y_range
+            mandelbrot_value(x_value, y_value, max_iter)
             iy = iy + 1
         ix = ix + 1
 
 
-def mandelbrotValue(xValue, yValue, maxIter):
+def mandelbrot_value(x_value, y_value, max_iter):
     # c1 = complex(x, y)
     # c2 = complex(0, 0)
-    c1r = xValue
-    c1i = yValue
+    c1r = x_value
+    c1i = y_value
     c2r = 0
     c2i = 0
 
     # Iteratively compute the next c2 value
     iter_ = 1
-    while iter_ <= maxIter:
+    while iter_ <= max_iter:
         # Done?
         if math.sqrt(c2r * c2r + c2i * c2i) > 2:
             return iter_
 
         # c2 = c2 * c2 + c1
-        c2rNew = c2r * c2r - c2i * c2i + c1r
+        c2r_new = c2r * c2r - c2i * c2i + c1r
         c2i = 2 * c2r * c2i + c1i
-        c2r = c2rNew
+        c2r = c2r_new
 
         iter_ = iter_ + 1
 
@@ -128,7 +131,7 @@ def mandelbrotValue(xValue, yValue, maxIter):
     return 0
 
 
-schemaText = '''\
+SCHEMA_TEXT = '''\
 # Map of user type name to user type model
 typedef UserType{len > 0} Types
 
@@ -365,7 +368,7 @@ struct ActionURL
 
 # An arguments object to encode as a query string - the same shape a MarkdownUp application passes
 # to urlEncodeQueryString when building a link's URL variables
-urlArgs = {
+URL_ARGS = {
     'url': 'doc/index.md',
     'name': 'Getting Started',
     'count': 17,
@@ -377,7 +380,7 @@ urlArgs = {
 
 
 # A query string to decode - the application hash a MarkdownUp application decodes on page load
-urlHash = 'url=doc%2Findex.md&var.vGroup=%27url.bare%27&var.vName=%27Getting%20Started%27&' \
+URL_HASH = 'url=doc%2Findex.md&var.vGroup=%27url.bare%27&var.vName=%27Getting%20Started%27&' \
     'var.vCount=17&var.vShow=true&var.vFilter=%27a%20%26%20b%27&var.vRows.0=1&var.vRows.1=2&var.vRows.2=3'
 
 

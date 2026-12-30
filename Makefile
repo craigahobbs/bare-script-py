@@ -27,6 +27,11 @@ TESTS_REQUIRE := schema-markdown
 include Makefile.base
 
 
+# The performance tests are linted and covered, too
+COVERAGE_ARGS := $(COVERAGE_ARGS) --source src/,perf/
+PYLINT_ARGS := $(PYLINT_ARGS) perf/
+
+
 help:
 	@echo "            [perf|sync|test-creator|test-emacs|test-include]"
 

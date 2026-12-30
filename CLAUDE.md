@@ -18,6 +18,7 @@ Local Makefile overrides:
 
 - `SPHINX_DOC` — `doc`
 - `TESTS_REQUIRE` — `schema-markdown`
+- `COVERAGE_ARGS`, `PYLINT_ARGS` — also `perf/`
 - `commit` also depends on `test-include`, `test-creator`, and `test-emacs`
 
 Package-specific targets:
