@@ -57,7 +57,8 @@ class TestRuntimeCompile(unittest.TestCase):
             'exact': _exact(result),
             'error': error,
             'globals': globals_,
-            'logs': logs,
+            # Python's recursion error message has a suffix that depends on which call exceeds the limit
+            'logs': [re.sub(r'(maximum recursion depth exceeded) (?:while|in) .*', r'\1', log) for log in logs],
             'statementCount': options.get('statementCount')
         }
 
